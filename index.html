@@ -51,6 +51,9 @@
   .hidden{display:none!important}
   .foot{color:var(--soft);font-size:.83rem}
   .k{font-weight:700}
+  .fast-box{background:#e7f5ee;border:1.5px solid var(--accent);border-radius:12px;padding:12px;margin-top:10px}
+  .fast-count{font-size:1.15rem;font-weight:800}
+  .fast-last{font-size:.9rem;color:var(--soft);white-space:pre-wrap;word-break:break-word;max-height:6.5em;overflow:hidden}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 </head>
@@ -91,6 +94,14 @@
       <button class="btn" id="btn-cam" type="button">Deschide camera</button>
       <button class="btn secondary" id="btn-shot" type="button" disabled>Fă poza paginii</button>
     </div>
+    <button class="btn secondary" id="btn-fast" type="button">⚡ Scanează rapid în această carte</button>
+    <div class="fast-box hidden" id="fast-box">
+      <div class="fast-count" id="fast-count">Pagini salvate în carte: 0</div>
+      <div class="sub" id="fast-book-name" style="margin:4px 0 0"></div>
+      <div class="fast-last" id="fast-last"></div>
+      <button class="btn secondary" id="btn-exit-fast" type="button">Ieși din modul rapid</button>
+    </div>
+    <p class="sub" style="margin-top:8px">Mod rapid: camera rămâne deschisă, fiecare poză se citește și se salvează singură în cartea deschisă — fără niciun alt pas. Modul manual (cu verificare înainte de salvare) rămâne mai jos, la „Textul citit”.</p>
     <label for="file">sau alege o poză din telefon</label>
     <input type="file" id="file" accept="image/*" />
     <div class="status" id="scan-status"></div>
@@ -122,6 +133,9 @@
   <section class="card hidden" id="open-book-card">
     <h2 id="open-book-title"></h2>
     <p class="sub" id="open-book-meta"></p>
+    <div class="row">
+      <button class="btn" id="btn-fast-from-book" type="button">⚡ Scanează rapid în această carte</button>
+    </div>
     <div class="row">
       <button class="btn" id="btn-copy-all" type="button">Copiază tot textul</button>
     </div>
@@ -158,6 +172,7 @@ const trocrWarn=$('trocr-warn'), scanStatus=$('scan-status'), scanProgWrap=$('sc
 const video=$('video'), camWrap=$('cam-wrap');
 let stream=null, tessWorker=null, tessLang='ron', trocrReader=null, trocrLoading=null;
 let lastScan=null, openBookId=null;
+let fastMode=false, fastBookId=null, fastBookTitle='';
 
 function setProg(pct, label){
   progWrap.classList.remove('hidden'); progBar.style.width=Math.max(0,Math.min(100,pct))+'%';
@@ -309,13 +324,53 @@ async function ocrPage(img){
 }
 
 /* ---------- camera 3:4 + fișier ---------- */
-$('btn-cam').addEventListener('click', async ()=>{
+async function startCamera(){
+  if(stream){ camWrap.classList.remove('hidden'); $('btn-shot').disabled=false; $('btn-cam').textContent='Camera e pornită'; return true; }
   try{
     stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:'environment', width:{ideal:1920}, height:{ideal:2560} }, audio:false });
     video.srcObject=stream; camWrap.classList.remove('hidden'); $('btn-shot').disabled=false;
     $('btn-cam').textContent='Camera e pornită';
-  }catch(e){ scanStatus.textContent='Nu am putut porni camera: '+(e.message||e)+'. Poți alege o poză din telefon.'; }
-});
+    return true;
+  }catch(e){ scanStatus.textContent='Nu am putut porni camera: '+(e.message||e)+'. Poți alege o poză din telefon.'; return false; }
+}
+function stopCamera(){
+  if(stream){ stream.getTracks().forEach(t=>t.stop()); stream=null; }
+  camWrap.classList.add('hidden'); $('btn-shot').disabled=true; $('btn-cam').textContent='Deschide camera';
+}
+$('btn-cam').addEventListener('click', startCamera);
+
+/* ---------- modul rapid: poză → citire → salvare automată, fără alți pași ---------- */
+function updateFastUI(){
+  $('fast-count').textContent='Pagini salvate în carte: '+(fastBookId ? (fastCount||0) : 0);
+  $('fast-book-name').textContent=fastBookTitle ? ('Cartea: '+fastBookTitle) : '';
+}
+let fastCount=0;
+async function startFastMode(bookId){
+  let book=null;
+  const books=await dbAll();
+  if(bookId) book=books.find(b=>b.id===bookId);
+  if(!book && openBookId) book=books.find(b=>b.id===openBookId);
+  if(!book && books.length) book=books.slice().sort((a,b)=>b.createdAt-a.createdAt)[0];
+  if(!book){ alert('Deschide mai întâi o carte (sau creează una nouă), apoi pornește modul rapid.'); return; }
+  fastMode=true; fastBookId=book.id; fastBookTitle=book.title;
+  fastCount=(book.pages||[]).length;
+  $('fast-box').classList.remove('hidden');
+  $('result-card').classList.add('hidden');
+  $('fast-last').textContent='';
+  updateFastUI();
+  const ok=await startCamera();
+  if(!ok){ stopFastMode(); return; }
+  document.querySelector('section.card:nth-of-type(2)')?.scrollIntoView({behavior:'smooth'});
+  scanStatus.textContent='Mod rapid activ — fă poza paginii; se salvează singură în „'+book.title+'”.';
+}
+function stopFastMode(){
+  fastMode=false; fastBookId=null; fastBookTitle='';
+  $('fast-box').classList.add('hidden');
+  scanStatus.textContent='';
+}
+$('btn-fast').addEventListener('click', ()=>{ if(fastMode){ stopFastMode(); } else { startFastMode(openBookId); } });
+$('btn-fast-from-book').addEventListener('click', ()=>startFastMode(openBookId));
+$('btn-exit-fast').addEventListener('click', ()=>{ stopFastMode(); stopCamera(); });
 $('btn-shot').addEventListener('click', async ()=>{
   if(!stream) return;
   const vw=video.videoWidth, vh=video.videoHeight;
@@ -339,6 +394,21 @@ async function handleImage(srcOrImg){
   $('result-card').classList.add('hidden');
   try{
     const r = await ocrPage(img);
+    if(fastMode && fastBookId){
+      // Mod rapid: salvare automată, fără verificare, fără scroll, camera rămâne deschisă.
+      const books=await dbAll(); const book=books.find(b=>b.id===fastBookId);
+      if(book){
+        book.pages.push({ id:uid(), text:(r.text||'').trim(), engine:r.engine, conf:r.conf, thumb:r.thumb, createdAt:Date.now() });
+        await dbPut(book);
+        fastCount=book.pages.length;
+        updateFastUI();
+        $('fast-last').textContent=(r.text||'(nu s-a citit niciun text — încearcă o poză mai clară)').slice(0,300);
+        scanStatus.textContent='Pagina '+fastCount+' salvată. Gata de următoarea poză.';
+        await refreshBooks();
+        // Nu re-deschidem cartea aici: openBook() ar derula pagina departe de cameră.
+      }
+      return;
+    }
     lastScan=r;
     $('result-text').value=r.text || '(nu s-a citit niciun text — încearcă o poză mai clară)';
     $('result-meta').textContent='Motor: '+r.engine+(r.conf!=null ? ' · încredere '+r.conf+'%' : '')+' · '+new Date().toLocaleString('ro-RO');
@@ -406,6 +476,7 @@ $('btn-save-page').addEventListener('click', async ()=>{
 async function openBook(id){
   const books=await dbAll(); const book=books.find(b=>b.id===id); if(!book) return;
   openBookId=id;
+  if(fastMode && fastBookId===id){ fastCount=(book.pages||[]).length; updateFastUI(); }
   $('open-book-title').textContent=book.title;
   $('open-book-meta').textContent=(book.pages||[]).length+' pagini · salvată pe acest telefon';
   const list=$('pages-list'); list.innerHTML='';
