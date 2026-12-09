@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<title>Scaner cărți — AI local, fără cont</title>
+<style>
+  :root{
+    --bg:#f2f3f5; --card:#fff; --ink:#14181d; --soft:#5b6470; --line:#d8dde3;
+    --accent:#0b6e4f; --accent-ink:#fff; --warn-bg:#fff4d6; --danger:#c0392b; --radius:16px;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#0d0f12; --card:#171a1f; --ink:#eef1f4; --soft:#a7b0bb; --line:#2b3138; --warn-bg:#3a2f10; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);line-height:1.5}
+  .wrap{max-width:640px;margin:0 auto;padding:16px 14px 48px}
+  h1{font-size:1.45rem;margin:6px 0 2px}
+  .lede{color:var(--soft);margin:0 0 14px;font-size:.95rem}
+  .badge{display:inline-block;background:var(--accent);color:var(--accent-ink);border-radius:999px;padding:2px 10px;font-size:.8rem;font-weight:700}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:14px}
+  h2{font-size:1.05rem;margin:0 0 6px}
+  .sub{color:var(--soft);font-size:.9rem;margin:0 0 12px}
+  label{display:block;font-size:.82rem;font-weight:600;color:var(--soft);margin:10px 0 4px}
+  select,input[type=text],textarea{width:100%;padding:10px 12px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);font:inherit}
+  textarea{min-height:150px;resize:vertical}
+  .btn{display:block;width:100%;border:none;border-radius:12px;padding:12px 16px;font-weight:700;font-size:1rem;cursor:pointer;background:var(--accent);color:var(--accent-ink);margin-top:10px}
+  .btn.secondary{background:var(--bg);color:var(--ink);border:1.5px solid var(--line)}
+  .btn.danger{background:var(--danger);color:#fff}
+  .btn.small{width:auto;display:inline-block;padding:7px 12px;font-size:.9rem;margin:4px 4px 0 0}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .row{display:flex;gap:8px;flex-wrap:wrap}
+  .row .btn{flex:1 1 140px}
+  .progress{height:10px;background:var(--bg);border:1px solid var(--line);border-radius:999px;overflow:hidden;margin-top:8px}
+  .progress i{display:block;height:100%;background:var(--accent);width:0%}
+  .status{font-size:.9rem;margin-top:8px;min-height:1.3em}
+  .warn{background:var(--warn-bg);border:1px solid #d9b45b;border-radius:10px;padding:10px 12px;font-size:.9rem;margin-top:10px}
+  .cam-wrap{position:relative;width:100%;max-width:420px;margin:0 auto;background:#000;border-radius:14px;overflow:hidden}
+  .cam-wrap video{width:100%;display:block;aspect-ratio:3/4;object-fit:cover}
+  .frame{position:absolute;inset:6% 8%;border:3px solid #fff;border-radius:8px;box-shadow:0 0 0 9999px rgba(0,0,0,.45);pointer-events:none}
+  .frame::after{content:"3 : 4 — pagina de carte";position:absolute;top:-26px;left:0;color:#fff;font-size:.8rem;font-weight:700;text-shadow:0 1px 3px #000}
+  .thumb{width:64px;height:86px;object-fit:cover;border-radius:6px;border:1px solid var(--line)}
+  .page{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);align-items:flex-start}
+  .page:last-child{border-bottom:none}
+  .page .ptext{flex:1;min-width:0;font-size:.92rem;white-space:pre-wrap;word-break:break-word}
+  .page .meta{font-size:.78rem;color:var(--soft)}
+  .book{padding:10px 0;border-bottom:1px solid var(--line)}
+  .book:last-child{border-bottom:none}
+  .book b{font-size:1rem}
+  .hidden{display:none!important}
+  .foot{color:var(--soft);font-size:.83rem}
+  .k{font-weight:700}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <h1>Scaner cărți — AI local</h1>
+  <p class="lede"><span class="badge">100% pe telefonul tău</span> Fără cont, fără server, fără credite. Poza nu pleacă nicăieri: textul e citit de un model care rulează în browserul tău.</p>
+
+  <section class="card">
+    <h2>Motorul de citire</h2>
+    <p class="sub">Alege ce citește pagina. Motorul recomandat pentru cărți în română este cel local cu română. AI-ul TrOCR este un model transformer real, dar antrenat doar pe text tipărit în engleză — vezi limitele mai jos.</p>
+    <label for="engine">Motor</label>
+    <select id="engine">
+      <option value="tess-ron">Română — local, recomandat pentru cărți românești</option>
+      <option value="tess-ron-eng">Română + engleză — local</option>
+      <option value="trocr">AI TrOCR (transformer, experimental, engleză)</option>
+    </select>
+    <div class="status" id="engine-status">Motorul se încarcă la prima scanare.</div>
+    <div class="progress hidden" id="prog-wrap"><i id="prog-bar"></i></div>
+    <div class="warn" id="trocr-warn" hidden>
+      <b>AI TrOCR — limite măsurate (9 dec. 2026, pagină tipărită în română):</b>
+      scrie totul cu MAJUSCULE, pierde diacriticele (ă â î ș ț) și greșește cuvinte românești
+      (ex. „Cartea” → „CARTER”). Este antrenat pe engleză (SROIE). Descărcare ~64 MB, prima
+      încărcare poate dura un minut; fiecare rând se citește în ~1 secundă pe un calculator,
+      mai lent pe telefon. Pentru cărți românești folosește motorul „Română”.
+    </div>
+    <p class="foot">Modelele se descarcă o singură dată dintr-un CDN public (Hugging Face / jsDelivr) și rămân în memoria browserului. După aceea scanarea merge și offline. Nicio poză și niciun text nu sunt trimise către un server.</p>
+  </section>
+
+  <section class="card">
+    <h2>Scanează o pagină</h2>
+    <p class="sub">Încadrează pagina în chenarul 3:4, ca o pagină de carte. Lumină bună, pagină dreaptă, fără umbre.</p>
+    <div class="cam-wrap hidden" id="cam-wrap">
+      <video id="video" playsinline autoplay muted></video>
+      <div class="frame"></div>
+    </div>
+    <div class="row">
+      <button class="btn" id="btn-cam" type="button">Deschide camera</button>
+      <button class="btn secondary" id="btn-shot" type="button" disabled>Fă poza paginii</button>
+    </div>
+    <label for="file">sau alege o poză din telefon</label>
+    <input type="file" id="file" accept="image/*" />
+    <div class="status" id="scan-status"></div>
+    <div class="progress hidden" id="scan-prog-wrap"><i id="scan-prog-bar"></i></div>
+  </section>
+
+  <section class="card hidden" id="result-card">
+    <h2>Textul citit</h2>
+    <p class="sub" id="result-meta"></p>
+    <textarea id="result-text" rows="8"></textarea>
+    <label for="book-select">Salvează pagina în cartea</label>
+    <select id="book-select"></select>
+    <div class="row">
+      <button class="btn" id="btn-save-page" type="button">Salvează pagina</button>
+      <button class="btn secondary" id="btn-discard" type="button">Renunță</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Cărțile mele scanate</h2>
+    <p class="sub">Salvate doar pe acest telefon, în browser (IndexedDB). Fără cont, fără sincronizare.</p>
+    <div class="row">
+      <input type="text" id="new-book-title" placeholder="Titlul cărții noi, ex. Moromeții" style="flex:1" />
+      <button class="btn small" id="btn-new-book" type="button" style="margin-top:0">+ Carte nouă</button>
+    </div>
+    <div id="books-list" style="margin-top:8px"></div>
+  </section>
+
+  <section class="card hidden" id="open-book-card">
+    <h2 id="open-book-title"></h2>
+    <p class="sub" id="open-book-meta"></p>
+    <div class="row">
+      <button class="btn" id="btn-copy-all" type="button">Copiază tot textul</button>
+    </div>
+    <div class="row">
+      <button class="btn secondary" id="btn-txt" type="button">Descarcă TXT</button>
+      <button class="btn secondary" id="btn-doc" type="button">Descarcă Word (.doc)</button>
+      <button class="btn secondary" id="btn-close-book" type="button">Închide cartea</button>
+    </div>
+    <div class="status" id="copy-status"></div>
+    <div id="pages-list" style="margin-top:10px"></div>
+    <button class="btn danger" id="btn-del-book" type="button">Șterge cartea</button>
+  </section>
+
+  <section class="card">
+    <h2>Despre motorul AI (onest)</h2>
+    <p class="foot">
+      <span class="k">Ce este aici:</span> două motoare care rulează 100% local, în browser, fără cheie API și fără Muse.
+      <br>• <span class="k">Română (Tesseract 5, LSTM)</span> — motor clasic de OCR cu model antrenat pentru română (ron.traineddata, ~2,3 MB). Pe o pagină tipărită curată, în română, a citit aproape perfect în test (încredere 94, ~0,9 s/pagină pe calculator). Greșește rar câte o diacritică (ș → s, către → câtre). Nu e un transformer, dar pentru română este, azi, cel mai bun motor care încape într-un browser de telefon.
+      <br>• <span class="k">AI TrOCR (Microsoft, transformer)</span> — modelul <span class="k">Xenova/trocr-small-printed</span> (q8, ~64 MB) prin Transformers.js / ONNX WebAssembly. Citește rând cu rând (segmentarea rândurilor se face în aplicație, pe canvas). Antrenat pe engleză tipărită; pe română pierde diacriticele, scrie cu majuscule și greșește cuvinte. Varianta mare (trocr-base-printed, ~340 MB) e doar puțin mai bună și mult mai lentă (3–10 s/rând).
+      <br>• <span class="k">De ce nu un model de limbaj-viziune mic (SmolVLM / Moondream)?</span> Au nevoie de WebGPU (lipsește / e instabil pe Safari de iPhone) și de 180 MB – 2 GB descărcați, iar ca modele de chat reformulează și inventează text în loc să transcrie exact. Nu sunt potrivite pentru scanat cărți pe telefon în decembrie 2026.
+      <br>• <span class="k">Scrisul de mână:</span> niciun motor local din aplicație nu îl citește bine. Pentru scris de mână e nevoie de un model mare din cloud.
+      <br><span class="k">Testele</span> (9 dec. 2026, pagină tipărită în română, DejaVu Serif, în VM, aceleași greutăți ONNX / aceleași date de antrenament ca în browser): vezi TEST-REPORT.md din dosarul aplicației.
+    </p>
+  </section>
+</div>
+<script type="module">
+"use strict";
+/* Scaner cărți — AI local. Fără server, fără cheie API, fără Muse.
+   Motoare locale: Tesseract.js 5 + ron (implicit) și TrOCR-small-printed
+   (Transformers.js, ONNX/WASM, experimental). Stocare: IndexedDB. */
+const $ = id => document.getElementById(id);
+const engineSel=$('engine'), engineStatus=$('engine-status'), progWrap=$('prog-wrap'), progBar=$('prog-bar');
+const trocrWarn=$('trocr-warn'), scanStatus=$('scan-status'), scanProgWrap=$('scan-prog-wrap'), scanProgBar=$('scan-prog-bar');
+const video=$('video'), camWrap=$('cam-wrap');
+let stream=null, tessWorker=null, tessLang='ron', trocrReader=null, trocrLoading=null;
+let lastScan=null, openBookId=null;
+
+function setProg(pct, label){
+  progWrap.classList.remove('hidden'); progBar.style.width=Math.max(0,Math.min(100,pct))+'%';
+  if(label) engineStatus.textContent=label;
+}
+function setScanProg(pct, label){
+  scanProgWrap.classList.remove('hidden'); scanProgBar.style.width=Math.max(0,Math.min(100,pct))+'%';
+  if(label) scanStatus.textContent=label;
+}
+function showTrocrWarn(){ trocrWarn.hidden = engineSel.value!=='trocr'; }
+engineSel.addEventListener('change', ()=>{ showTrocrWarn(); engineStatus.textContent='Motorul se încarcă la prima scanare.'; });
+showTrocrWarn();
+
+/* ---------- IndexedDB ---------- */
+const DB='scaner-ocr-ai', STORE='books';
+function dbOpen(){
+  return new Promise((res,rej)=>{
+    const r=indexedDB.open(DB,1);
+    r.onupgradeneeded=()=>{ r.result.createObjectStore(STORE,{keyPath:'id'}); };
+    r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error);
+  });
+}
+async function dbAll(){
+  const db=await dbOpen();
+  return new Promise((res,rej)=>{ const t=db.transaction(STORE,'readonly').objectStore(STORE).getAll();
+    t.onsuccess=()=>res(t.result||[]); t.onerror=()=>rej(t.error); });
+}
+async function dbPut(book){
+  const db=await dbOpen();
+  return new Promise((res,rej)=>{ const t=db.transaction(STORE,'readwrite').objectStore(STORE).put(book);
+    t.onsuccess=()=>res(); t.onerror=()=>rej(t.error); });
+}
+async function dbDel(id){
+  const db=await dbOpen();
+  return new Promise((res,rej)=>{ const t=db.transaction(STORE,'readwrite').objectStore(STORE).delete(id);
+    t.onsuccess=()=>res(); t.onerror=()=>rej(t.error); });
+}
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+
+/* ---------- imagini ---------- */
+function loadImage(src){
+  return new Promise((res,rej)=>{ const im=new Image(); im.onload=()=>res(im); im.onerror=rej; im.src=src; });
+}
+function thumbOf(img, maxW=480){
+  const c=document.createElement('canvas');
+  const s=Math.min(1, maxW/img.naturalWidth);
+  c.width=Math.round(img.naturalWidth*s); c.height=Math.round(img.naturalHeight*s);
+  c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+  return c.toDataURL('image/jpeg',0.55);
+}
+function pageCanvas(img, maxW=1200){
+  const c=document.createElement('canvas');
+  const s=Math.min(1, maxW/img.naturalWidth);
+  c.width=Math.round(img.naturalWidth*s); c.height=Math.round(img.naturalHeight*s);
+  c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+  return c;
+}
+/* Segmentarea rândurilor pentru TrOCR: proiecție orizontală pe imagine binarizată. */
+function segmentLines(page){
+  const ctx=page.getContext('2d');
+  const w=page.width, h=page.height;
+  const data=ctx.getImageData(0,0,w,h).data;
+  const rows=new Uint32Array(h);
+  for(let y=0;y<h;y++){
+    let n=0;
+    for(let x=0;x<w;x+=2){
+      const i=(y*w+x)*4, g=(data[i]*3+data[i+1]*6+data[i+2])/10;
+      if(g<180) n++;
+    }
+    rows[y]=n;
+  }
+  const bands=[]; let start=-1;
+  const minInk=Math.max(2, w*0.004);
+  for(let y=0;y<h;y++){
+    if(rows[y]>=minInk){ if(start<0) start=y; }
+    else if(start>=0){ bands.push([start,y-1]); start=-1; }
+  }
+  if(start>=0) bands.push([start,h-1]);
+  const merged=[];
+  for(const b of bands){
+    if(b[1]-b[0]<6) continue;
+    const last=merged[merged.length-1];
+    if(last && b[0]-last[1]<=8) last[1]=b[1]; else merged.push([b[0],b[1]]);
+  }
+  return merged.map(([y0,y1])=>{
+    const pad=6, top=Math.max(0,y0-pad), bot=Math.min(h,y1+pad);
+    const c=document.createElement('canvas');
+    c.width=w; c.height=bot-top;
+    c.getContext('2d').drawImage(page,0,top,w,bot-top,0,0,w,bot-top);
+    return c;
+  });
+}
+
+/* ---------- motoare locale ---------- */
+async function getTessWorker(){
+  const want = engineSel.value==='tess-ron-eng' ? 'ron+eng' : 'ron';
+  if(tessWorker && tessLang===want) return tessWorker;
+  if(tessWorker){ try{ await tessWorker.terminate(); }catch(e){} tessWorker=null; }
+  tessLang=want;
+  engineStatus.textContent='Se descarcă modelul română (~2,3 MB, prima oară)...';
+  tessWorker = await Tesseract.createWorker(want, 1, {
+    logger: m=>{ if(m.status==='recognizing text') setScanProg(Math.round(m.progress*100),'Se citește pagina...'); }
+  });
+  engineStatus.textContent='Motor română gata (local, în browser).';
+  return tessWorker;
+}
+async function getTrocr(){
+  if(trocrReader) return trocrReader;
+  if(!trocrLoading){
+    trocrLoading=(async()=>{
+      const { pipeline, env } = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.1');
+      env.allowLocalModels=false;
+      setProg(5,'Se descarcă AI TrOCR (~64 MB, prima oară, poate dura un minut)...');
+      const r = await pipeline('image-to-text','Xenova/trocr-small-printed',{
+        dtype:'q8',
+        progress_callback: p=>{
+          if(p.status==='progress' && p.total) setProg(Math.round(p.loaded/p.total*100), 'Se descarcă AI TrOCR... '+Math.round(p.loaded/1048576)+' / '+Math.round(p.total/1048576)+' MB');
+          if(p.status==='done') setProg(100,'AI TrOCR gata (local, în browser).');
+        }
+      });
+      return r;
+    })();
+  }
+  trocrReader = await trocrLoading;
+  return trocrReader;
+}
+async function ocrPage(img){
+  const page = pageCanvas(img);
+  const thumb = thumbOf(img);
+  if(engineSel.value==='trocr'){
+    const reader = await getTrocr();
+    const lines = segmentLines(page);
+    if(!lines.length) throw new Error('Nu am găsit rânduri de text în poză. Încadrează pagina în chenar și încearcă din nou.');
+    const out=[];
+    for(let i=0;i<lines.length;i++){
+      setScanProg(Math.round(i/lines.length*100), 'AI TrOCR citește rândul '+(i+1)+' din '+lines.length+'...');
+      const r = await reader(lines[i], { max_new_tokens: 64 });
+      const t = (r && r[0] && r[0].generated_text || '').trim();
+      if(t) out.push(t);
+    }
+    setScanProg(100,'Gata.');
+    return { text: out.join('\n'), engine:'AI TrOCR (experimental, engleză)', conf:null, thumb };
+  }
+  const worker = await getTessWorker();
+  setScanProg(10,'Se citește pagina...');
+  const { data } = await worker.recognize(page);
+  setScanProg(100,'Gata.');
+  return { text:(data.text||'').trim(), engine:'Română local (Tesseract 5)', conf:Math.round(data.confidence||0), thumb };
+}
+
+/* ---------- camera 3:4 + fișier ---------- */
+$('btn-cam').addEventListener('click', async ()=>{
+  try{
+    stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:'environment', width:{ideal:1920}, height:{ideal:2560} }, audio:false });
+    video.srcObject=stream; camWrap.classList.remove('hidden'); $('btn-shot').disabled=false;
+    $('btn-cam').textContent='Camera e pornită';
+  }catch(e){ scanStatus.textContent='Nu am putut porni camera: '+(e.message||e)+'. Poți alege o poză din telefon.'; }
+});
+$('btn-shot').addEventListener('click', async ()=>{
+  if(!stream) return;
+  const vw=video.videoWidth, vh=video.videoHeight;
+  // decupează cadrul 3:4 din centrul imaginii video
+  const frameRatio=3/4, vr=vw/vh;
+  let cw, ch, cx, cy;
+  if(vr>frameRatio){ ch=vh; cw=Math.round(vh*frameRatio); cx=Math.round((vw-cw)/2); cy=0; }
+  else { cw=vw; ch=Math.round(vw/frameRatio); cx=0; cy=Math.round((vh-ch)/2); }
+  const c=document.createElement('canvas'); c.width=cw; c.height=ch;
+  c.getContext('2d').drawImage(video,cx,cy,cw,ch,0,0,cw,ch);
+  await handleImage(c.toDataURL('image/jpeg',0.92));
+});
+$('file').addEventListener('change', async e=>{
+  const f=e.target.files && e.target.files[0]; if(!f) return;
+  const url=URL.createObjectURL(f);
+  try{ const img=await loadImage(url); await handleImage(img); }
+  finally{ URL.revokeObjectURL(url); e.target.value=''; }
+});
+async function handleImage(srcOrImg){
+  const img = typeof srcOrImg==='string' ? await loadImage(srcOrImg) : srcOrImg;
+  $('result-card').classList.add('hidden');
+  try{
+    const r = await ocrPage(img);
+    lastScan=r;
+    $('result-text').value=r.text || '(nu s-a citit niciun text — încearcă o poză mai clară)';
+    $('result-meta').textContent='Motor: '+r.engine+(r.conf!=null ? ' · încredere '+r.conf+'%' : '')+' · '+new Date().toLocaleString('ro-RO');
+    $('result-card').classList.remove('hidden');
+    await refreshBookSelect();
+    $('result-card').scrollIntoView({behavior:'smooth'});
+  }catch(e){
+    scanStatus.textContent='Eroare la citire: '+(e.message||e);
+    scanProgWrap.classList.add('hidden');
+  }
+}
+$('btn-discard').addEventListener('click', ()=>{ $('result-card').classList.add('hidden'); lastScan=null; });
+
+/* ---------- cărți ---------- */
+async function refreshBooks(){
+  const books=(await dbAll()).sort((a,b)=>b.createdAt-a.createdAt);
+  const list=$('books-list'); list.innerHTML='';
+  if(!books.length){ list.innerHTML='<p class="sub">Nicio carte încă. Creează una mai sus, apoi scanează prima pagină.</p>'; return; }
+  for(const b of books){
+    const div=document.createElement('div'); div.className='book';
+    const d=new Date(b.createdAt).toLocaleDateString('ro-RO');
+    div.innerHTML='<b></b> <span class="sub">· '+(b.pages||[]).length+' pagini · '+d+'</span>';
+    div.querySelector('b').textContent=b.title;
+    const open=document.createElement('button'); open.className='btn small'; open.textContent='Deschide';
+    open.addEventListener('click', ()=>openBook(b.id));
+    const ren=document.createElement('button'); ren.className='btn small secondary'; ren.textContent='Redenumește';
+    ren.addEventListener('click', async ()=>{
+      const t=prompt('Titlu nou:', b.title); if(!t) return;
+      b.title=t.trim(); await dbPut(b); await refreshBooks();
+    });
+    div.appendChild(open); div.appendChild(ren);
+    list.appendChild(div);
+  }
+}
+async function refreshBookSelect(){
+  const books=(await dbAll()).sort((a,b)=>b.createdAt-a.createdAt);
+  const sel=$('book-select'); sel.innerHTML='';
+  for(const b of books){
+    const o=document.createElement('option'); o.value=b.id; o.textContent=b.title+' ('+(b.pages||[]).length+' pagini)';
+    sel.appendChild(o);
+  }
+  if(!books.length){
+    const o=document.createElement('option'); o.value=''; o.textContent='— creează mai întâi o carte —';
+    sel.appendChild(o);
+  }
+}
+$('btn-new-book').addEventListener('click', async ()=>{
+  const t=$('new-book-title').value.trim();
+  if(!t){ alert('Scrie titlul cărții.'); return; }
+  const book={ id:uid(), title:t, createdAt:Date.now(), pages:[] };
+  await dbPut(book); $('new-book-title').value='';
+  await refreshBooks(); await refreshBookSelect();
+});
+$('btn-save-page').addEventListener('click', async ()=>{
+  if(!lastScan) return;
+  const bookId=$('book-select').value;
+  if(!bookId){ alert('Creează mai întâi o carte.'); return; }
+  const books=await dbAll(); const book=books.find(b=>b.id===bookId); if(!book) return;
+  book.pages.push({ id:uid(), text:$('result-text').value.trim(), engine:lastScan.engine, conf:lastScan.conf, thumb:lastScan.thumb, createdAt:Date.now() });
+  await dbPut(book); lastScan=null;
+  $('result-card').classList.add('hidden');
+  await refreshBooks(); await refreshBookSelect();
+  await openBook(bookId);
+});
+async function openBook(id){
+  const books=await dbAll(); const book=books.find(b=>b.id===id); if(!book) return;
+  openBookId=id;
+  $('open-book-title').textContent=book.title;
+  $('open-book-meta').textContent=(book.pages||[]).length+' pagini · salvată pe acest telefon';
+  const list=$('pages-list'); list.innerHTML='';
+  (book.pages||[]).forEach((p,idx)=>{
+    const div=document.createElement('div'); div.className='page';
+    const im=document.createElement('img'); im.className='thumb'; im.src=p.thumb||''; im.alt='Pagina '+(idx+1);
+    const mid=document.createElement('div'); mid.style.flex='1'; mid.style.minWidth='0';
+    const meta=document.createElement('div'); meta.className='meta';
+    meta.textContent='Pagina '+(idx+1)+' · '+(p.engine||'')+(p.conf!=null?' · '+p.conf+'%':'');
+    const txt=document.createElement('div'); txt.className='ptext'; txt.textContent=p.text||'(fără text)';
+    const ta=document.createElement('textarea'); ta.value=p.text||''; ta.className='hidden'; ta.rows=5;
+    const edit=document.createElement('button'); edit.className='btn small secondary'; edit.textContent='Corectează';
+    edit.addEventListener('click', async ()=>{
+      if(ta.classList.contains('hidden')){ ta.classList.remove('hidden'); txt.classList.add('hidden'); edit.textContent='Salvează corectura'; }
+      else { p.text=ta.value.trim(); await dbPut(book); txt.textContent=p.text||'(fără text)'; ta.classList.add('hidden'); txt.classList.remove('hidden'); edit.textContent='Corectează'; }
+    });
+    const up=document.createElement('button'); up.className='btn small secondary'; up.textContent='↑';
+    up.disabled=idx===0;
+    up.addEventListener('click', async ()=>{ [book.pages[idx-1],book.pages[idx]]=[book.pages[idx],book.pages[idx-1]]; await dbPut(book); await openBook(id); });
+    const down=document.createElement('button'); down.className='btn small secondary'; down.textContent='↓';
+    down.disabled=idx===book.pages.length-1;
+    down.addEventListener('click', async ()=>{ [book.pages[idx+1],book.pages[idx]]=[book.pages[idx],book.pages[idx+1]]; await dbPut(book); await openBook(id); });
+    const del=document.createElement('button'); del.className='btn small danger'; del.textContent='Șterge';
+    del.addEventListener('click', async ()=>{
+      if(!confirm('Ștergi pagina '+(idx+1)+'?')) return;
+      book.pages.splice(idx,1); await dbPut(book); await openBook(id); await refreshBooks();
+    });
+    mid.appendChild(meta); mid.appendChild(txt); mid.appendChild(ta);
+    mid.appendChild(edit); mid.appendChild(up); mid.appendChild(down); mid.appendChild(del);
+    div.appendChild(im); div.appendChild(mid);
+    list.appendChild(div);
+  });
+  $('open-book-card').classList.remove('hidden');
+  $('open-book-card').scrollIntoView({behavior:'smooth'});
+  await refreshBooks();
+}
+$('btn-close-book').addEventListener('click', ()=>{ $('open-book-card').classList.add('hidden'); openBookId=null; });
+$('btn-del-book').addEventListener('click', async ()=>{
+  if(!openBookId) return;
+  if(!confirm('Ștergi toată cartea, cu toate paginile?')) return;
+  await dbDel(openBookId); openBookId=null;
+  $('open-book-card').classList.add('hidden');
+  await refreshBooks(); await refreshBookSelect();
+});
+function bookText(book){
+  return (book.pages||[]).map((p,i)=>'--- Pagina '+(i+1)+' ---\n'+(p.text||'')).join('\n\n');
+}
+function download(name, content, type){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([content],{type}));
+  a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href), 5000);
+}
+const safeName=s=>s.replace(/[\\/:*?"<>|]+/g,'-').slice(0,60)||'carte';
+$('btn-copy-all').addEventListener('click', async ()=>{
+  const books=await dbAll(); const book=books.find(b=>b.id===openBookId); if(!book) return;
+  const text=bookText(book);
+  try{ await navigator.clipboard.writeText(text); $('copy-status').textContent='Copiat tot textul ('+text.length+' caractere).'; }
+  catch(e){
+    const ta=document.createElement('textarea'); ta.value=text; document.body.appendChild(ta); ta.select();
+    document.execCommand('copy'); ta.remove(); $('copy-status').textContent='Copiat tot textul.';
+  }
+});
+$('btn-txt').addEventListener('click', async ()=>{
+  const books=await dbAll(); const book=books.find(b=>b.id===openBookId); if(!book) return;
+  download(safeName(book.title)+'.txt', bookText(book), 'text/plain;charset=utf-8');
+});
+$('btn-doc').addEventListener('click', async ()=>{
+  const books=await dbAll(); const book=books.find(b=>b.id===openBookId); if(!book) return;
+  const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const body=(book.pages||[]).map((p,i)=>'<h2>Pagina '+(i+1)+'</h2><p>'+esc(p.text||'').replace(/\n/g,'<br>')+'</p>').join('');
+  const html='<!doctype html><html lang="ro"><head><meta charset="utf-8"><title>'+esc(book.title)+'</title></head><body><h1>'+esc(book.title)+'</h1>'+body+'</body></html>';
+  download(safeName(book.title)+'.doc', html, 'application/msword');
+});
+
+/* ---------- pornire ---------- */
+refreshBooks(); refreshBookSelect();
+</script>
+</body>
+</html>
