@@ -23,7 +23,7 @@
   h2{font-size:1.05rem;margin:0 0 6px}
   .sub{color:var(--soft);font-size:.9rem;margin:0 0 12px}
   label{display:block;font-size:.82rem;font-weight:600;color:var(--soft);margin:10px 0 4px}
-  select,input[type=text],textarea{width:100%;padding:10px 12px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);font:inherit}
+  select,input[type=text],input[type=password],textarea{width:100%;padding:10px 12px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);font:inherit}
   textarea{min-height:150px;resize:vertical}
   .btn{display:block;width:100%;border:none;border-radius:12px;padding:12px 16px;font-weight:700;font-size:1rem;cursor:pointer;background:var(--accent);color:var(--accent-ink);margin-top:10px}
   .btn.secondary{background:var(--bg);color:var(--ink);border:1.5px solid var(--line)}
@@ -81,6 +81,20 @@
       mai lent pe telefon. Pentru cărți românești folosește motorul „Română”.
     </div>
     <p class="foot">Modelele se descarcă o singură dată dintr-un CDN public (Hugging Face / jsDelivr) și rămân în memoria browserului. După aceea scanarea merge și offline. Nicio poză și niciun text nu sunt trimise către un server.</p>
+  </section>
+
+  <section class="card">
+    <h2>Corectare automată cu Gemini (opțional, gratuit)</h2>
+    <p class="sub">După ce o pagină e citită, aplicația o corectează singură — diacritice (ă â î ș ț), greșeli de tipar și erori OCR — fără niciun pas în plus din partea ta. Ai nevoie de o cheie gratuită Google Gemini.</p>
+    <p class="foot">Cum iei cheia gratuită: intră pe <a href="https://aistudio.google.com/" target="_blank" rel="noopener">aistudio.google.com</a> (Google AI Studio) → „Get API key” → „Create API key”. Nivelul gratuit nu cere card. Cheia rămâne <b>doar pe acest telefon</b>, în browser (localStorage); nu e trimisă către Muse și către niciun alt server, în afară de API-ul Google Gemini, împreună cu textul paginii de corectat. Fără cheie, paginile se salvează cu textul brut OCR și apare nota „fără corectare AI”.</p>
+    <label for="gemini-key">Cheia ta gratuită Gemini API</label>
+    <input type="password" id="gemini-key" placeholder="Lipește aici cheia, ex. AIza..." autocomplete="off" />
+    <div class="row">
+      <button class="btn small" id="btn-save-key" type="button">Salvează cheia</button>
+      <button class="btn small secondary" id="btn-test-key" type="button">Testează cheia</button>
+      <button class="btn small secondary" id="btn-del-key" type="button">Șterge cheia</button>
+    </div>
+    <div class="status" id="gemini-status">Fără cheie — paginile se salvează fără corectare AI.</div>
   </section>
 
   <section class="card">
@@ -156,7 +170,8 @@
       <br>• <span class="k">Română (Tesseract 5, LSTM)</span> — motor clasic de OCR cu model antrenat pentru română (ron.traineddata, ~2,3 MB). Pe o pagină tipărită curată, în română, a citit aproape perfect în test (încredere 94, ~0,9 s/pagină pe calculator). Greșește rar câte o diacritică (ș → s, către → câtre). Nu e un transformer, dar pentru română este, azi, cel mai bun motor care încape într-un browser de telefon.
       <br>• <span class="k">AI TrOCR (Microsoft, transformer)</span> — modelul <span class="k">Xenova/trocr-small-printed</span> (q8, ~64 MB) prin Transformers.js / ONNX WebAssembly. Citește rând cu rând (segmentarea rândurilor se face în aplicație, pe canvas). Antrenat pe engleză tipărită; pe română pierde diacriticele, scrie cu majuscule și greșește cuvinte. Varianta mare (trocr-base-printed, ~340 MB) e doar puțin mai bună și mult mai lentă (3–10 s/rând).
       <br>• <span class="k">De ce nu un model de limbaj-viziune mic (SmolVLM / Moondream)?</span> Au nevoie de WebGPU (lipsește / e instabil pe Safari de iPhone) și de 180 MB – 2 GB descărcați, iar ca modele de chat reformulează și inventează text în loc să transcrie exact. Nu sunt potrivite pentru scanat cărți pe telefon în decembrie 2026.
-      <br>• <span class="k">Scrisul de mână:</span> niciun motor local din aplicație nu îl citește bine. Pentru scris de mână e nevoie de un model mare din cloud.
+      <br>• <span class="k">Corectarea automată (Gemini, opțional):</span> dacă lipești o cheie gratuită Gemini (Google AI Studio), fiecare pagină e corectată automat după citire — doar diacritice, greșeli de tipar și erori OCR, fără schimbarea cuvintelor. Textul paginii merge direct către Google, nu către Muse. Fără cheie, sau dacă Gemini nu răspunde / limita gratuită e atinsă, pagina se salvează cu textul brut și apare „fără corectare AI”.
+      <br><span class="k">Scrisul de mână:</span> niciun motor local din aplicație nu îl citește bine. Pentru scris de mână e nevoie de un model mare din cloud.
       <br><span class="k">Testele</span> (9 dec. 2026, pagină tipărită în română, DejaVu Serif, în VM, aceleași greutăți ONNX / aceleași date de antrenament ca în browser): vezi TEST-REPORT.md din dosarul aplicației.
     </p>
   </section>
@@ -323,6 +338,70 @@ async function ocrPage(img){
   return { text:(data.text||'').trim(), engine:'Română local (Tesseract 5)', conf:Math.round(data.confidence||0), thumb };
 }
 
+
+/* ---------- corectare automată cu Gemini (cheie proprie, gratuită) ---------- */
+/* Cheia stă DOAR în localStorage pe acest telefon. Textul paginii merge direct
+   către API-ul Google Gemini, nu către Muse și nu către alt server.
+   Model: aliasul "gemini-flash-latest" (urmărește modelul Flash curent gratuit),
+   cu fallback la gemini-2.5-flash / gemini-2.0-flash / gemini-1.5-flash — primele
+   două din listă erau modelele gratuite din 2025, iar Google a retras familia
+   2.0 la 1 iunie 2026, deci aliasul + fallback-urile evită un 404. */
+const GEMINI_KEY_STORE='scaner-ocr-ai-gemini-key';
+const GEMINI_MODELS=['gemini-flash-latest','gemini-2.5-flash','gemini-2.0-flash','gemini-1.5-flash'];
+const GEMINI_PROMPT='Ești un corector de text în limba română. Primești mai jos textul unei pagini de carte, citit cu OCR, care poate conține greșeli: diacritice lipsite sau greșite (a în loc de ă, s în loc de ș, t în loc de ț), litere confundate și greșeli de tipar. Corectează DOAR diacriticele românești (ă â î ș ț), greșelile de tipar și erorile evidente de OCR. NU schimba cuvintele, NU schimba sensul, NU adăuga și NU șterge propoziții sau paragrafe, NU rezuma, NU explica nimic. Păstrează exact rândurile și paragrafele textului. Răspunde DOAR cu textul corectat, fără introducere, fără ghilimele și fără explicații.\n\nTextul de corectat:\n';
+function getGeminiKey(){ try{ return (localStorage.getItem(GEMINI_KEY_STORE)||'').trim(); }catch(e){ return ''; } }
+function setGeminiStatus(msg){ const el=$('gemini-status'); if(el) el.textContent=msg; }
+function refreshGeminiUI(){
+  const k=getGeminiKey();
+  const input=$('gemini-key'); if(input && document.activeElement!==input) input.value=k;
+  setGeminiStatus(k ? 'Cheie Gemini salvată pe acest telefon — corectarea automată e activă.' : 'Fără cheie — paginile se salvează fără corectare AI.');
+}
+$('btn-save-key').addEventListener('click', ()=>{
+  const v=$('gemini-key').value.trim();
+  if(!v){ setGeminiStatus('Lipește mai întâi cheia din Google AI Studio.'); return; }
+  try{ localStorage.setItem(GEMINI_KEY_STORE, v); }catch(e){ setGeminiStatus('Nu am putut salva cheia în browser: '+(e.message||e)); return; }
+  refreshGeminiUI();
+});
+$('btn-del-key').addEventListener('click', ()=>{
+  try{ localStorage.removeItem(GEMINI_KEY_STORE); }catch(e){}
+  $('gemini-key').value=''; refreshGeminiUI();
+});
+async function correctWithGemini(rawText){
+  const key=getGeminiKey();
+  const raw=(rawText||'').trim();
+  if(!key) return { text:raw, corrected:false, note:'fără corectare AI' };
+  if(!raw) return { text:'', corrected:false, note:'fără corectare AI' };
+  for(const model of GEMINI_MODELS){
+    try{
+      const ctrl=new AbortController();
+      const timer=setTimeout(()=>ctrl.abort(), 30000);
+      let res;
+      try{
+        res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent?key='+encodeURIComponent(key), {
+          method:'POST',
+          headers:{ 'Content-Type':'application/json' },
+          body: JSON.stringify({ contents:[{ parts:[{ text: GEMINI_PROMPT + raw }] }], generationConfig:{ temperature:0, maxOutputTokens:8192 } }),
+          signal: ctrl.signal
+        });
+      } finally { clearTimeout(timer); }
+      if(!res.ok) continue;
+      const data=await res.json();
+      const out=((data.candidates||[])[0]?.content?.parts||[]).map(pp=>pp.text||'').join('').trim();
+      if(!out) continue;
+      if(out.length < raw.length*0.4 || out.length > raw.length*2.5) continue;
+      return { text:out, corrected:true, note:'corectat cu Gemini ('+model+')' };
+    }catch(e){ continue; }
+  }
+  return { text:raw, corrected:false, note:'fără corectare AI' };
+}
+$('btn-test-key').addEventListener('click', async ()=>{
+  if(!getGeminiKey()){ setGeminiStatus('Salvează mai întâi cheia, apoi apasă „Testează cheia”.'); return; }
+  setGeminiStatus('Se testează cheia...');
+  const r=await correctWithGemini('Cartea este o fereastra deschisa catre lume.');
+  setGeminiStatus(r.corrected ? 'Cheia funcționează — test corectat: „'+r.text+'”' : 'Cheia nu a funcționat sau limita gratuită a fost atinsă. Verifică cheia în AI Studio; paginile se salvează în continuare fără corectare AI.');
+});
+refreshGeminiUI();
+
 /* ---------- camera 3:4 + fișier ---------- */
 async function startCamera(){
   if(stream){ camWrap.classList.remove('hidden'); $('btn-shot').disabled=false; $('btn-cam').textContent='Camera e pornită'; return true; }
@@ -394,16 +473,18 @@ async function handleImage(srcOrImg){
   $('result-card').classList.add('hidden');
   try{
     const r = await ocrPage(img);
+    const c = await correctWithGemini(r.text||'');
+    r.text = c.text; r.corrected = c.corrected; r.correctionNote = c.note;
     if(fastMode && fastBookId){
       // Mod rapid: salvare automată, fără verificare, fără scroll, camera rămâne deschisă.
       const books=await dbAll(); const book=books.find(b=>b.id===fastBookId);
       if(book){
-        book.pages.push({ id:uid(), text:(r.text||'').trim(), engine:r.engine, conf:r.conf, thumb:r.thumb, createdAt:Date.now() });
+        book.pages.push({ id:uid(), text:(r.text||'').trim(), engine:r.engine, conf:r.conf, corrected:!!r.corrected, correctionNote:r.correctionNote||'fără corectare AI', thumb:r.thumb, createdAt:Date.now() });
         await dbPut(book);
         fastCount=book.pages.length;
         updateFastUI();
         $('fast-last').textContent=(r.text||'(nu s-a citit niciun text — încearcă o poză mai clară)').slice(0,300);
-        scanStatus.textContent='Pagina '+fastCount+' salvată. Gata de următoarea poză.';
+        scanStatus.textContent='Pagina '+fastCount+' salvată ('+(r.correctionNote||'fără corectare AI')+'). Gata de următoarea poză.';
         await refreshBooks();
         // Nu re-deschidem cartea aici: openBook() ar derula pagina departe de cameră.
       }
@@ -411,7 +492,7 @@ async function handleImage(srcOrImg){
     }
     lastScan=r;
     $('result-text').value=r.text || '(nu s-a citit niciun text — încearcă o poză mai clară)';
-    $('result-meta').textContent='Motor: '+r.engine+(r.conf!=null ? ' · încredere '+r.conf+'%' : '')+' · '+new Date().toLocaleString('ro-RO');
+    $('result-meta').textContent='Motor: '+r.engine+(r.conf!=null ? ' · încredere '+r.conf+'%' : '')+' · '+(r.correctionNote||'fără corectare AI')+' · '+new Date().toLocaleString('ro-RO');
     $('result-card').classList.remove('hidden');
     await refreshBookSelect();
     $('result-card').scrollIntoView({behavior:'smooth'});
@@ -467,7 +548,7 @@ $('btn-save-page').addEventListener('click', async ()=>{
   const bookId=$('book-select').value;
   if(!bookId){ alert('Creează mai întâi o carte.'); return; }
   const books=await dbAll(); const book=books.find(b=>b.id===bookId); if(!book) return;
-  book.pages.push({ id:uid(), text:$('result-text').value.trim(), engine:lastScan.engine, conf:lastScan.conf, thumb:lastScan.thumb, createdAt:Date.now() });
+  book.pages.push({ id:uid(), text:$('result-text').value.trim(), engine:lastScan.engine, conf:lastScan.conf, corrected:!!lastScan.corrected, correctionNote:lastScan.correctionNote||'fără corectare AI', thumb:lastScan.thumb, createdAt:Date.now() });
   await dbPut(book); lastScan=null;
   $('result-card').classList.add('hidden');
   await refreshBooks(); await refreshBookSelect();
@@ -485,7 +566,7 @@ async function openBook(id){
     const im=document.createElement('img'); im.className='thumb'; im.src=p.thumb||''; im.alt='Pagina '+(idx+1);
     const mid=document.createElement('div'); mid.style.flex='1'; mid.style.minWidth='0';
     const meta=document.createElement('div'); meta.className='meta';
-    meta.textContent='Pagina '+(idx+1)+' · '+(p.engine||'')+(p.conf!=null?' · '+p.conf+'%':'');
+    meta.textContent='Pagina '+(idx+1)+' · '+(p.engine||'')+(p.conf!=null?' · '+p.conf+'%':'')+' · '+(p.correctionNote||(p.corrected?'corectat cu Gemini':'fără corectare AI'));
     const txt=document.createElement('div'); txt.className='ptext'; txt.textContent=p.text||'(fără text)';
     const ta=document.createElement('textarea'); ta.value=p.text||''; ta.className='hidden'; ta.rows=5;
     const edit=document.createElement('button'); edit.className='btn small secondary'; edit.textContent='Corectează';
